@@ -266,6 +266,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   Platform.isIOS
                       ? '点“保存位置”可直接选择 iPhone、iPad 或外置盘上的“漫画”文件夹。'
                             '外部总索引首次选择时复制到本机操作，外置索引保持不变。'
+                      : Platform.isWindows
+                      ? '点“保存位置”可选择电脑、外置盘或网络共享上的漫画库。外部总索引复制到本机操作，原索引保持不变。默认目录在“文档/拷贝漫画阅读器”，漫画与小说文件夹保持同级。'
                       : Platform.isMacOS
                       ? '点“保存位置”可选择 Mac 内置盘或外置盘上的“漫画”文件夹。'
                             '系统会保存长期访问授权；外部总索引复制到本机操作，原索引保持不变。'

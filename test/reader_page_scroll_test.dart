@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:archive/archive.dart';
@@ -12,6 +11,7 @@ import 'package:copymanga_reader/services/reader_image_metrics.dart';
 import 'package:copymanga_reader/widgets/zoomable_viewport.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -208,6 +208,107 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 20)),
     );
   });
+
+  testWidgets('Windows 真实章节支持原始大小鼠标拖动和放大后滚轮跨页', (tester) async {
+    await _open(tester, zipPath, _History(0), platform: TargetPlatform.windows);
+    final scroll = tester
+        .widget<CustomScrollView>(find.byType(CustomScrollView))
+        .controller!;
+    final mouse = await tester.startGesture(
+      const Offset(400, 400),
+      kind: PointerDeviceKind.mouse,
+    );
+    await mouse.moveBy(const Offset(0, -40));
+    await tester.pump(const Duration(milliseconds: 100));
+    await mouse.moveBy(const Offset(0, -140));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(scroll.offset, greaterThan(100));
+    await mouse.up();
+    await tester.pumpAndSettle();
+    final zoom = tester.state<ZoomableViewportState>(
+      find.byType(ZoomableViewport),
+    );
+    zoom.zoomIn();
+    await _settleImages(tester);
+    final before = scroll.offset;
+    await tester.sendEventToBinding(
+      const PointerScrollEvent(
+        kind: PointerDeviceKind.mouse,
+        position: Offset(400, 300),
+        scrollDelta: Offset(0, 180),
+      ),
+    );
+    await tester.pump();
+    expect(scroll.offset, closeTo(before + 180 / zoom.scale, 0.1));
+    expect(zoom.scale, closeTo(1.5, 0.01));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+  });
+
+  for (final platform in [TargetPlatform.windows, TargetPlatform.macOS]) {
+    testWidgets('$platform 真实章节触控板滚动捏合和键盘连续滚动', (tester) async {
+      await _open(tester, zipPath, _History(0), platform: platform);
+      final scroll = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!;
+      final zoom = tester.state<ZoomableViewportState>(
+        find.byType(ZoomableViewport),
+      );
+      final trackpad = TestPointer(25, PointerDeviceKind.trackpad);
+      await tester.sendEventToBinding(
+        trackpad.panZoomStart(const Offset(400, 300)),
+      );
+      for (var step = 1; step <= 30; step++) {
+        await tester.sendEventToBinding(
+          trackpad.panZoomUpdate(
+            const Offset(400, 300),
+            pan: Offset(0, -20.0 * step),
+          ),
+        );
+        await tester.pump();
+        expect(scroll.offset, closeTo(20.0 * step, 0.1));
+      }
+      await tester.sendEventToBinding(trackpad.panZoomEnd());
+      await _settleImages(tester);
+      final beforeScale = scroll.offset;
+      await tester.sendEventToBinding(
+        trackpad.panZoomStart(const Offset(400, 300)),
+      );
+      await tester.sendEventToBinding(
+        trackpad.panZoomUpdate(const Offset(400, 300), scale: 2),
+      );
+      await _settleImages(tester);
+      expect(zoom.scale, 2);
+      expect(scroll.offset, closeTo(beforeScale + 150, 0.1));
+      final beforePan = scroll.offset;
+      await tester.sendEventToBinding(
+        trackpad.panZoomUpdate(
+          const Offset(400, 300),
+          pan: const Offset(-40, -120),
+          scale: 2,
+        ),
+      );
+      await tester.pump();
+      expect(scroll.offset, closeTo(beforePan + 60, 0.1));
+      await tester.sendEventToBinding(trackpad.panZoomEnd());
+      await tester.pump();
+      final beforeKey = scroll.offset;
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(scroll.offset, closeTo(beforeKey + 40, 0.1));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      expect(scroll.offset, closeTo(beforeKey, 0.1));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+    });
+  }
 
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
     testWidgets('$platform 单指慢速上下拖动跨页和阅读进度更新不会跳页', (tester) async {

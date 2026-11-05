@@ -6,10 +6,14 @@ project(reader_jxl LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 include(FetchContent)
+file(TO_CMAKE_PATH "$ENV{READER_NATIVE_CACHE}" reader_native_cache)
 
 # Pinned libjxl release and its exact submodule revisions. Downloaded sources
 # and build products stay outside the repository; no host codec is required.
 function(reader_fetch name url sha directory)
+  if(reader_native_cache AND EXISTS "${reader_native_cache}/${name}.tar.gz")
+    set(url "${reader_native_cache}/${name}.tar.gz")
+  endif()
   FetchContent_Declare(${name} URL "${url}" URL_HASH "SHA256=${sha}"
     SOURCE_DIR "${directory}" SOURCE_SUBDIR unused)
   FetchContent_MakeAvailable(${name})
@@ -36,7 +40,22 @@ endforeach()
 set(JPEGXL_ENABLE_SKCMS ON CACHE BOOL "" FORCE)
 set(JPEGXL_ENABLE_TRANSCODE_JPEG ON CACHE BOOL "" FORCE)
 add_subdirectory("${jxl_source}" libjxl EXCLUDE_FROM_ALL)
-find_package(ZLIB REQUIRED)
+if(WIN32)
+  set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(zlib_url "https://zlib.net/fossils/zlib-1.3.1.tar.gz")
+  if(reader_native_cache AND EXISTS "${reader_native_cache}/zlib-1.3.1.tar.gz")
+    set(zlib_url "${reader_native_cache}/zlib-1.3.1.tar.gz")
+  endif()
+  FetchContent_Declare(reader_zlib
+    URL "${zlib_url}"
+    URL_HASH SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23)
+  FetchContent_MakeAvailable(reader_zlib)
+  add_library(ZLIB::ZLIB ALIAS zlibstatic)
+  target_include_directories(zlibstatic INTERFACE
+    "${reader_zlib_SOURCE_DIR}" "${reader_zlib_BINARY_DIR}")
+else()
+  find_package(ZLIB REQUIRED)
+endif()
 add_library(reader_jxl SHARED reader_jxl.cpp)
 target_link_libraries(reader_jxl PRIVATE jxl_dec jxl_cms ZLIB::ZLIB)
 set_target_properties(reader_jxl PROPERTIES CXX_VISIBILITY_PRESET hidden)

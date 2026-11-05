@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:path/path.dart' as p;
 
 import 'package:copymanga_reader/models/chapter.dart';
 import 'package:copymanga_reader/models/comic.dart';
@@ -172,7 +173,7 @@ void main() {
 
     await library.close();
     await library.open(temporary);
-    expect(library.databasePath, '${temporary.path}/拷贝漫画总索引.db');
+    expect(library.databasePath, p.join(temporary.path, '拷贝漫画总索引.db'));
     expect(await library.loadComic('external-comic'), isNull);
 
     await library.close();

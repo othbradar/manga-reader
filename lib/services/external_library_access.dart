@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 
 /// Bridges the system directory picker and persistent directory authorization.
 ///
@@ -16,19 +17,31 @@ class ExternalLibraryAccess {
   );
 
   bool get isSupported =>
-      Platform.isIOS || Platform.isAndroid || Platform.isMacOS;
+      Platform.isIOS ||
+      Platform.isAndroid ||
+      Platform.isMacOS ||
+      Platform.isWindows;
 
   Future<String?> pickDirectory() async {
+    if (Platform.isWindows) {
+      return FileSelectorPlatform.instance.getDirectoryPathWithOptions(
+        const FileDialogOptions(confirmButtonText: '打开'),
+      );
+    }
     if (!isSupported) return null;
     return _channel.invokeMethod<String>('pickLibraryDirectory');
   }
 
   Future<String?> restoreDirectoryAccess() async {
+    if (Platform.isWindows) {
+      return null; // Restored from LibraryLocator's saved path.
+    }
     if (!isSupported) return null;
     return _channel.invokeMethod<String>('restoreLibraryDirectoryAccess');
   }
 
   Future<void> releaseDirectoryAccess() async {
+    if (Platform.isWindows) return;
     if (!isSupported) return;
     await _channel.invokeMethod<void>('releaseLibraryDirectoryAccess');
   }

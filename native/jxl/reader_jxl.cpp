@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <fstream>
+#include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -19,7 +20,7 @@ void require(bool ok, const char* message) {
   if (!ok) throw std::runtime_error(message);
 }
 std::vector<uint8_t> read_input(const char* path) {
-  std::ifstream file(path, std::ios::binary | std::ios::ate);
+  std::ifstream file(std::filesystem::u8path(path), std::ios::binary | std::ios::ate);
   require(file.good(), "Cannot open JXL page");
   const auto size = file.tellg();
   require(size > 0 && static_cast<uint64_t>(size) <= kMaxInput,
@@ -72,7 +73,7 @@ bool reconstruct(const std::vector<uint8_t>& bytes, const char* output) {
     if (status == JXL_DEC_BASIC_INFO) {
       info(dec.get());
     } else if (status == JXL_DEC_JPEG_RECONSTRUCTION) {
-      out.open(output, std::ios::binary | std::ios::trunc);
+      out.open(std::filesystem::u8path(output), std::ios::binary | std::ios::trunc);
       require(out.good(), "Cannot create temporary JPEG");
       jpeg = true;
       require(JxlDecoderSetJPEGBuffer(dec.get(), buffer.data(), buffer.size()) ==
@@ -126,7 +127,7 @@ void chunk(std::ofstream& out, const char* type, const uint8_t* bytes, size_t si
 // Streaming zlib avoids a second full-size filtered image allocation.
 void write_png(const char* output, const std::vector<uint8_t>& rgba,
                uint32_t width, uint32_t height) {
-  std::ofstream out(output, std::ios::binary | std::ios::trunc);
+  std::ofstream out(std::filesystem::u8path(output), std::ios::binary | std::ios::trunc);
   require(out.good(), "Cannot create temporary PNG");
   const uint8_t signature[] = {137, 80, 78, 71, 13, 10, 26, 10};
   write(out, signature, 8);
@@ -203,7 +204,11 @@ void error_text(char* output, size_t size, const char* message) {
 }
 }  // namespace
 
+#ifdef _WIN32
+#define READER_EXPORT extern "C" __declspec(dllexport)
+#else
 #define READER_EXPORT extern "C" __attribute__((visibility("default")))
+#endif
 READER_EXPORT int reader_jxl_info(const char* input, uint32_t* width,
                                   uint32_t* height, char* error, size_t size) {
   try {

@@ -20,6 +20,25 @@ void main() {
     'bundled native JXL decoder',
     () {
       test(
+        'Chinese paths and spaces decode without locale-dependent filenames',
+        () async {
+          final folder = await Directory(
+            '${temp.path}/漫画 小说/测试 图像',
+          ).create(recursive: true);
+          final source = await File(
+            '$fixtures/reversible.jxl',
+          ).copy('${folder.path}/第01页.jxl');
+          final output = await JxlCodec.prepare(
+            source.path,
+            '${folder.path}/解码 图片',
+          );
+          expect(
+            await File(output).readAsBytes(),
+            await File('$fixtures/original.jpg').readAsBytes(),
+          );
+        },
+      );
+      test(
         'large JPEG scan grows the output buffer without stalling',
         () async {
           final original = await File('$fixtures/large-scan.jpg').readAsBytes();

@@ -1,6 +1,8 @@
 import 'dart:math';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'copy_api_protocol.dart';
@@ -16,6 +18,14 @@ final class CopyDeviceIdentityService {
 
   static Future<CopyDeviceIdentity> load(LocalAppDatabase database) async {
     final pseudoId = await _installationPseudoId(database);
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      return CopyDeviceIdentity(
+        device: 'Windows',
+        deviceInfo: Platform.operatingSystemVersion,
+        androidId: pseudoId,
+        pseudoId: pseudoId,
+      );
+    }
     try {
       final values = await _channel.invokeMapMethod<String, dynamic>(
         'getDeviceIdentity',

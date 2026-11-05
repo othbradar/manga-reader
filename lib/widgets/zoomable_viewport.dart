@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 typedef ZoomableChildBuilder =
     Widget Function(BuildContext context, bool zoomed, bool scrollLocked);
@@ -24,6 +26,7 @@ class ZoomableViewport extends StatefulWidget {
 
 class ZoomableViewportState extends State<ZoomableViewport> {
   final _transformation = TransformationController();
+  final _keyboardFocus = FocusNode(debugLabel: 'Comic reader input');
   final _pointers = <int, Offset>{};
   TapDownDetails? _doubleTapDetails;
   (int, int)? _pinchPointers;
@@ -31,6 +34,9 @@ class ZoomableViewportState extends State<ZoomableViewport> {
   Offset? _pinchStartFocalPoint;
   int? _panPointer;
   Offset? _lastPanPosition;
+  int? _trackpadPointer;
+  Offset _trackpadFocalPoint = Offset.zero;
+  double _trackpadStartScale = 1;
   double _pinchStartDistance = 0;
   double _pinchStartScale = 1;
   double _pinchAppliedVerticalScroll = 0;
@@ -52,6 +58,7 @@ class ZoomableViewportState extends State<ZoomableViewport> {
 
   @override
   void dispose() {
+    _keyboardFocus.dispose();
     _transformation
       ..removeListener(_handleTransformation)
       ..dispose();
@@ -80,6 +87,7 @@ class ZoomableViewportState extends State<ZoomableViewport> {
   void _setScale(double targetScale, {Offset? focalPoint}) {
     final size = _viewportSize;
     if (size.isEmpty) return;
+    _keyboardFocus.requestFocus();
     final focal = focalPoint ?? size.center(Offset.zero);
     final previousScale = scale;
     final sceneFocal = _transformation.toScene(focal);
@@ -98,6 +106,7 @@ class ZoomableViewportState extends State<ZoomableViewport> {
   }
 
   void _handlePointerDown(PointerDownEvent event) {
+    _keyboardFocus.requestFocus();
     _pointers[event.pointer] = event.localPosition;
     if (_pointers.length == 1) {
       _panPointer = event.pointer;
@@ -175,7 +184,81 @@ class ZoomableViewportState extends State<ZoomableViewport> {
     _lastPanPosition = event.localPosition;
     if (previous == null) return;
 
-    final delta = event.localPosition - previous;
+    _panBy(event.localPosition - previous);
+  }
+
+  void _handlePointerSignal(PointerSignalEvent event) {
+    if (_pinching) return;
+    if (event is PointerScaleEvent || event is PointerScrollEvent) {
+      _keyboardFocus.requestFocus();
+    }
+    if (event is PointerScaleEvent) {
+      if (!event.scale.isFinite || event.scale <= 0) return;
+      GestureBinding.instance.pointerSignalResolver.register(event, (signal) {
+        _keyboardFocus.requestFocus();
+        _setScale(scale * event.scale, focalPoint: event.localPosition);
+      });
+      return;
+    }
+    // Native scrolling stays with the child at 1x. Once zoomed its physics is
+    // locked for our free-axis pan, so wheel/trackpad scroll needs this path.
+    if (!_zoomed || event is! PointerScrollEvent) return;
+    GestureBinding.instance.pointerSignalResolver.register(event, (signal) {
+      _panBy(-(signal as PointerScrollEvent).scrollDelta);
+    });
+  }
+
+  void _handleTrackpadStart(PointerPanZoomStartEvent event) {
+    _keyboardFocus.requestFocus();
+    _trackpadPointer = event.pointer;
+    _trackpadStartScale = scale;
+    _trackpadFocalPoint = event.localPosition;
+  }
+
+  void _handleTrackpadUpdate(PointerPanZoomUpdateEvent event) {
+    if (event.pointer != _trackpadPointer || _pinching) return;
+    if (!event.scale.isFinite || event.scale <= 0) return;
+    final wasZoomed = _zoomed;
+    final targetScale = (_trackpadStartScale * event.scale).clamp(1.0, 5.0);
+    // Scale about the previous focal point, then apply the pan exactly once.
+    // This keeps the same content under the fingers during combined gestures.
+    if ((targetScale - scale).abs() > 0.000001) {
+      _setScale(targetScale, focalPoint: _trackpadFocalPoint);
+    }
+    if (widget.onVerticalScroll != null || wasZoomed || _zoomed) {
+      _panBy(event.localPanDelta);
+    }
+    _trackpadFocalPoint += event.localPanDelta;
+  }
+
+  void _handleTrackpadEnd(PointerPanZoomEndEvent event) {
+    if (event.pointer == _trackpadPointer) _trackpadPointer = null;
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    if (widget.onVerticalScroll == null && !_zoomed) {
+      return KeyEventResult.ignored;
+    }
+    final dy = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowUp => 80.0,
+      LogicalKeyboardKey.arrowDown => -80.0,
+      _ => 0.0,
+    };
+    if (dy == 0) return KeyEventResult.ignored;
+    _panBy(Offset(0, dy));
+    return KeyEventResult.handled;
+  }
+
+  void _panBy(Offset delta) {
     final currentScale = scale;
     final currentTranslation = translation;
     final minimumX = _viewportSize.width * (1 - currentScale);
@@ -244,32 +327,57 @@ class ZoomableViewportState extends State<ZoomableViewport> {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        _viewportSize = constraints.biggest;
-        return Listener(
-          behavior: HitTestBehavior.opaque,
-          onPointerDown: _handlePointerDown,
-          onPointerMove: _handlePointerMove,
-          onPointerUp: _handlePointerEnd,
-          onPointerCancel: _handlePointerEnd,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
-            onDoubleTapDown: (details) => _doubleTapDetails = details,
-            onDoubleTap: _toggleDoubleTap,
-            child: InteractiveViewer(
-              transformationController: _transformation,
-              minScale: 1,
-              maxScale: 5,
-              panEnabled: false,
-              scaleEnabled: false,
-              clipBehavior: Clip.hardEdge,
-              child: widget.builder(context, _zoomed, _zoomed || _pinching),
+    return Focus(
+      focusNode: _keyboardFocus,
+      autofocus: true,
+      onKeyEvent: _handleKeyEvent,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          _viewportSize = constraints.biggest;
+          final dragDevices = {
+            ...ScrollConfiguration.of(context).dragDevices,
+            PointerDeviceKind.mouse,
+          };
+          // The continuous reader handles the entire trackpad stream,
+          // including 1x, so a pinch never races the child scroll gesture.
+          if (widget.onVerticalScroll != null) {
+            dragDevices.remove(PointerDeviceKind.trackpad);
+          }
+          return ScrollConfiguration(
+            // Flutter intentionally excludes mouse drags from default scrolling.
+            // Opt in only inside the comic viewport, not app-wide text fields.
+            behavior: ScrollConfiguration.of(
+              context,
+            ).copyWith(dragDevices: dragDevices),
+            child: Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: _handlePointerDown,
+              onPointerMove: _handlePointerMove,
+              onPointerUp: _handlePointerEnd,
+              onPointerCancel: _handlePointerEnd,
+              onPointerSignal: _handlePointerSignal,
+              onPointerPanZoomStart: _handleTrackpadStart,
+              onPointerPanZoomUpdate: _handleTrackpadUpdate,
+              onPointerPanZoomEnd: _handleTrackpadEnd,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onTap,
+                onDoubleTapDown: (details) => _doubleTapDetails = details,
+                onDoubleTap: _toggleDoubleTap,
+                child: InteractiveViewer(
+                  transformationController: _transformation,
+                  minScale: 1,
+                  maxScale: 5,
+                  panEnabled: false,
+                  scaleEnabled: false,
+                  clipBehavior: Clip.hardEdge,
+                  child: widget.builder(context, _zoomed, _zoomed || _pinching),
+                ),
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

@@ -37,6 +37,7 @@ abstract final class JxlCodec {
   static bool requiresConversion(String path) =>
       p.extension(path).toLowerCase() == '.jxl' &&
       (Platform.isAndroid ||
+          Platform.isWindows ||
           Platform.environment.containsKey('COPYMANGA_JXL_LIBRARY'));
 
   static Future<T> _worker<T>(Future<T> Function() operation) async {
@@ -71,7 +72,10 @@ abstract final class JxlCodec {
 class _NativeJxl {
   _NativeJxl() {
     final library = DynamicLibrary.open(
-      Platform.environment['COPYMANGA_JXL_LIBRARY'] ?? 'libreader_jxl.so',
+      Platform.environment['COPYMANGA_JXL_LIBRARY'] ??
+          (Platform.isWindows
+              ? p.join(p.dirname(Platform.resolvedExecutable), 'reader_jxl.dll')
+              : 'libreader_jxl.so'),
     );
     _info = library.lookupFunction<_InfoNative, _InfoDart>('reader_jxl_info');
     _convert = library.lookupFunction<_ConvertNative, _ConvertDart>(

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:path/path.dart' as p;
 
 import 'package:copymanga_reader/controllers/novel_controller.dart';
 import 'package:copymanga_reader/models/novel.dart';
@@ -127,7 +128,10 @@ void main() {
     await store.saveBook(book);
     await store.saveVolumes([volume]);
     expect(await library.database.query('comics'), before);
-    expect(store.absolute('小说/小说一/第一卷.txt'), '${temp.path}/小说/小说一/第一卷.txt');
+    expect(
+      store.absolute('小说/小说一/第一卷.txt'),
+      p.join(temp.path, '小说', '小说一', '第一卷.txt'),
+    );
     expect(() => store.absolute('小说/../../secret'), throwsFormatException);
     expect(() => store.absolute('/tmp/other'), throwsFormatException);
     final tables = await library.database.rawQuery(

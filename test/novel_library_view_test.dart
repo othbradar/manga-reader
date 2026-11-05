@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:copymanga_reader/controllers/library_controller.dart';
@@ -201,24 +202,46 @@ void main() {
     expect(find.text('小说来源'), findsOneWidget);
     expect(find.text('拷贝漫画独有'), findsOneWidget);
     await tester.tap(find.text('动漫之家独有'));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 30)),
-    );
+    await tester.runAsync(() async {
+      expect(await local.preference('novel_library_source_filter'), 'dmzj');
+    });
     await tester.pumpAndSettle();
     expect(novels.books.map((b) => b.uuid), ['h']);
     await tester.tap(find.text('首字母'));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 30)),
-    );
+    await tester.runAsync(() async {
+      expect(await local.preference('novel_library_sort_mode'), 'titleInitial');
+    });
     await tester.pumpAndSettle();
     expect(novels.sortMode, ComicSortMode.titleInitial);
     Navigator.of(tester.element(find.byType(LibraryViewOptions))).pop();
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '不存在');
-    await tester.pump(const Duration(milliseconds: 250));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 30)),
-    );
+    // SQLite runs outside the fake widget clock. Wait for the real controller
+    // result, not a fixed 30 ms that can expire on emulated Windows builds.
+    final searchFinished = Completer<void>();
+    void onSearchFinished() {
+      if (novels.query == '不存在' &&
+          novels.books.isEmpty &&
+          !searchFinished.isCompleted) {
+        searchFinished.complete();
+      }
+    }
+    novels.addListener(onSearchFinished);
+    try {
+      await tester.enterText(find.byType(TextField), '不存在');
+      await tester.pump(const Duration(milliseconds: 250));
+      final timeout = Stopwatch()..start();
+      while (!searchFinished.isCompleted &&
+          timeout.elapsed < const Duration(seconds: 10)) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        // Pump fake-clock microtasks between real SQLite isolate responses.
+        await tester.pump();
+      }
+      expect(searchFinished.isCompleted, isTrue);
+    } finally {
+      novels.removeListener(onSearchFinished);
+    }
     await tester.pumpAndSettle();
     expect(find.text('没有匹配的小说'), findsOneWidget);
     expect(tester.takeException(), isNull);

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:copymanga_reader/services/copy_device_identity.dart';
 import 'package:copymanga_reader/services/local_app_database.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -17,6 +18,7 @@ void main() {
   late Directory temp;
   late LocalAppDatabase db;
   setUp(() async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     temp = await Directory.systemTemp.createTemp('reader-identity-test-');
     db = LocalAppDatabase(
       factory: databaseFactoryFfi,
@@ -33,6 +35,7 @@ void main() {
     );
   });
   tearDown(() async {
+    debugDefaultTargetPlatformOverride = null;
     messenger.setMockMethodCallHandler(channel, null);
     await db.close();
     await temp.delete(recursive: true);
@@ -87,6 +90,27 @@ void main() {
       } finally {
         await other.close();
       }
+    },
+  );
+
+  test(
+    'Windows identity is install-local and does not call a mobile bridge',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => throw StateError('No mobile bridge on Windows'),
+      );
+      final first = await CopyDeviceIdentityService.load(db);
+      expect(first.isReady, isTrue);
+      expect(first.device, 'Windows');
+      expect(first.androidId, first.pseudoId);
+      await db.close();
+      await db.open();
+      expect(
+        (await CopyDeviceIdentityService.load(db)).androidId,
+        first.androidId,
+      );
     },
   );
 

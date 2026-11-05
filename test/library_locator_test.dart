@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:path/path.dart' as p;
 
 import 'package:copymanga_reader/core/file_names.dart';
 import 'package:copymanga_reader/services/library_locator.dart';
@@ -14,6 +15,7 @@ void main() {
 
     final found = await LibraryLocator.discover(temporary);
 
-    expect(found?.path, manga.path);
+    expect(found, isNotNull);
+    expect(p.normalize(found!.path), p.normalize(manga.path));
   });
 }

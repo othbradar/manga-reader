@@ -746,7 +746,9 @@ class LibraryDatabase {
         'comic_relative_dir': folder,
         'cover_relative_path': cover == null
             ? ''
-            : p.relative(cover.path, from: libraryRoot.path),
+            : p
+                  .relative(cover.path, from: libraryRoot.path)
+                  .replaceAll('\\', '/'),
         'source_kind': ComicSource.dmzj.databaseValue,
         'library_order': nextLibraryOrder++,
         'title_sort_key': normalizer?.normalize(title) ?? title.toLowerCase(),
@@ -769,7 +771,9 @@ class LibraryDatabase {
           'group_name': '本地章节',
           'chapter_title': chapterTitle,
           'chapter_order': index.toDouble(),
-          'archive_relative_path': p.relative(zip.path, from: libraryRoot.path),
+          'archive_relative_path': p
+              .relative(zip.path, from: libraryRoot.path)
+              .replaceAll('\\', '/'),
           'updated_at': now,
         }, conflictAlgorithm: ConflictAlgorithm.ignore);
       }

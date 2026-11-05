@@ -33,6 +33,10 @@ class LibraryLocator {
       container =
           await getExternalStorageDirectory() ??
           await getApplicationDocumentsDirectory();
+    } else if (Platform.isWindows) {
+      container = Directory(
+        p.join((await getApplicationDocumentsDirectory()).path, '拷贝漫画阅读器'),
+      );
     } else {
       container = await getApplicationDocumentsDirectory();
     }
@@ -142,7 +146,9 @@ class LibraryLocator {
   Future<Directory?> _restoreExternalDirectory() async {
     final wasExternal = await _secureStorage.read(key: _externalKey) == 'true';
     if (!wasExternal) return null;
-    final restoredPath = await _externalAccess.restoreDirectoryAccess();
+    final restoredPath = Platform.isWindows
+        ? await _secureStorage.read(key: _rootKey)
+        : await _externalAccess.restoreDirectoryAccess();
     if (restoredPath == null || restoredPath.trim().isEmpty) return null;
     final root = await discover(Directory(restoredPath));
     if (root == null) return null;

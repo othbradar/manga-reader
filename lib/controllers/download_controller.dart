@@ -382,7 +382,9 @@ class DownloadController extends ChangeNotifier {
       );
       if (await archive.exists()) await archive.delete();
       await partialArchive.rename(archive.path);
-      final relative = p.relative(archive.path, from: root.path);
+      final relative = p
+          .relative(archive.path, from: root.path)
+          .replaceAll('\\', '/');
       await database.markChapterDownloaded(task, relative, pageUrls.length);
       try {
         await _cacheCover(task);
@@ -597,7 +599,7 @@ class DownloadController extends ChangeNotifier {
     await file.writeAsBytes(bytes, flush: true);
     await database.setCoverRelativePath(
       comic.uuid,
-      p.relative(file.path, from: root.path),
+      p.relative(file.path, from: root.path).replaceAll('\\', '/'),
     );
   }
 
