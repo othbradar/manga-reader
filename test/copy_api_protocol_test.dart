@@ -19,8 +19,8 @@ void main() {
         now: DateTime.utc(2026, 7, 29, 12, 34, 56),
       );
 
-      expect(headers['version'], '3.0.9');
-      expect(headers['versionCode'], '83');
+      expect(headers['version'], '3.1.1');
+      expect(headers['versionCode'], '85');
       expect(headers['platform'], '3');
       expect(headers['source'], 'copyApp');
       expect(headers['webp'], '1');
@@ -398,7 +398,7 @@ void main() {
       final request = adapter.loginRequest!;
       expect(request.uri.host, 'api.copy202601.com');
       expect(request.contentType, Headers.formUrlEncodedContentType);
-      expect(request.headers['version'], '3.0.9');
+      expect(request.headers['version'], '3.1.1');
       expect(request.headers['platform'], '3');
       expect(request.headers['region'], '0');
       expect(request.headers['webp'], '1');
@@ -472,10 +472,44 @@ void main() {
       );
     },
   );
+
+  test('登录返回用户名但资料为空时，不激活候选登录状态', () async {
+    final adapter = _CopyApiAdapter(loginSucceeds: true, emptyProfile: true);
+    final client = CopyClient(dio: Dio()..httpClientAdapter = adapter)
+      ..setDeviceIdentity(fixtureDeviceIdentity)
+      ..setAuthenticationDomain('account.example');
+    await expectLater(
+      client.login('member', 'fixture-password'),
+      throwsA(
+        isA<CopyApiException>().having(
+          (e) => e.message,
+          '账号验证',
+          contains('未返回用户名'),
+        ),
+      ),
+    );
+    expect(client.hasToken, isFalse);
+    expect(adapter.profileHosts, ['account.example']);
+  });
+
+  test('登录返回畸形令牌时不携带它请求个人资料', () async {
+    final adapter = _CopyApiAdapter(loginSucceeds: true, invalidToken: true);
+    final client = CopyClient(dio: Dio()..httpClientAdapter = adapter)
+      ..setDeviceIdentity(fixtureDeviceIdentity)
+      ..setAuthenticationDomain('account.example');
+    await expectLater(
+      client.login('member', 'fixture-password'),
+      throwsA(isA<CopyApiException>()),
+    );
+    expect(client.hasToken, isFalse);
+    expect(adapter.profileHosts, isEmpty);
+  });
 }
 
 final class _CopyApiAdapter implements HttpClientAdapter {
   _CopyApiAdapter({
+    this.emptyProfile = false,
+    this.invalidToken = false,
     this.serveCurrentChapter = false,
     this.loginSucceeds = false,
     this.failPrimaryLoginTransport = false,
@@ -485,6 +519,8 @@ final class _CopyApiAdapter implements HttpClientAdapter {
   });
 
   final bool serveCurrentChapter;
+  final bool emptyProfile;
+  final bool invalidToken;
   final bool loginSucceeds;
   final bool failPrimaryLoginTransport;
   final bool failOverseasDetails;
@@ -680,7 +716,8 @@ final class _CopyApiAdapter implements HttpClientAdapter {
       return _json(<String, dynamic>{
         'code': 200,
         'results': <String, dynamic>{
-          'username': loginSucceeds ? 'verified-member' : 'member',
+          if (!emptyProfile)
+            'username': loginSucceeds ? 'verified-member' : 'member',
         },
       });
     }
@@ -693,7 +730,7 @@ final class _CopyApiAdapter implements HttpClientAdapter {
         return _json(<String, dynamic>{
           'code': 200,
           'results': <String, dynamic>{
-            'token': 'verified-member-token',
+            'token': invalidToken ? ['bad'] : 'verified-member-token',
             'username': 'unverified-member',
           },
         });

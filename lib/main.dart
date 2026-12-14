@@ -124,7 +124,7 @@ class _CopyMangaReaderBootstrapState extends State<CopyMangaReaderBootstrap> {
       }
     }
     if (_library.ready) {
-      await Future.wait([_favorites.loadCache(), _downloads.initialize()]);
+      await _downloads.initialize();
       await _novels.initialize();
     }
     // Local novels must be usable even when account/profile requests are slow.
@@ -136,21 +136,10 @@ class _CopyMangaReaderBootstrapState extends State<CopyMangaReaderBootstrap> {
     final scope = (_client.sessionRevision, _session.accountKey);
     if (scope == _lastSessionScope) return;
     _lastSessionScope = scope;
+    // Each visible favorites tab reads its own cache. A missing or broken
+    // cache for one media type must not prevent the other from opening.
     _favorites.changeAccount(_session.accountKey);
     _novels.changeAccount(_session.accountKey);
-    if (_library.ready && _session.isLoggedIn) {
-      unawaited(_loadAccountCaches(scope));
-    }
-  }
-
-  Future<void> _loadAccountCaches((int, String) scope) async {
-    try {
-      await _favorites.loadCache();
-      if (_lastSessionScope != scope) return;
-      await _novels.loadFavorites(scope.$2);
-    } catch (_) {
-      // A missing/unavailable library must not prevent local account switching.
-    }
   }
 
   @override

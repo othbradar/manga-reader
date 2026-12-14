@@ -1,0 +1,105 @@
+name: Build Apple packages
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  apple:
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Flutter 3.44.4
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/flutter"
+          git clone --depth 1 --branch 3.44.4 https://github.com/flutter/flutter.git "$sdk"
+          test "$(git -C "$sdk" rev-parse HEAD)" = ad70ec4617166f1c38e5d2bfd388af71fda14f06
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+          xcodebuild -version
+
+      - name: Prepare locked dependencies and package names
+        run: |
+          set -euo pipefail
+          flutter precache --ios --macos
+          flutter pub get --enforce-lockfile
+          version="$(awk '/^version: / { print $2; exit }' pubspec.yaml)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]]
+          tag="v${version%+*}"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "$tag"
+          fi
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+          echo "PREFIX=build/apple-portable/CopyMangaReader-$tag" >> "$GITHUB_ENV"
+          mkdir -p build/apple-portable
+
+      - name: Package unsigned iOS and iPad compatibility builds
+        run: |
+          set -euo pipefail
+          flutter build ios --release --no-codesign --no-pub
+          app=build/ios/iphoneos/Runner.app
+          lipo "$app/Runner" -verify_arch arm64
+          test ! -e "$app/embedded.mobileprovision"
+          if codesign -dv "$app" 2>/dev/null; then
+            echo "::error::Unexpected signed iOS bundle"
+            exit 1
+          fi
+
+          package_ipa() {
+            local payload="$RUNNER_TEMP/$1/Payload"
+            local ipa="$PREFIX-$1-unsigned.ipa"
+            local plist="$payload/Runner.app/Info.plist"
+            mkdir -p "$payload"
+            ditto "$app" "$payload/Runner.app"
+            # Change only the staged iPad copy, never the Xcode project.
+            if [[ "$1" == ipad-compat ]]; then
+              plutil -replace CFBundleIdentifier -string "$2" "$plist"
+            fi
+            ditto -c -k --sequesterRsrc --keepParent "$payload" "$ipa"
+            unzip -tq "$ipa"
+            unzip -p "$ipa" Payload/Runner.app/Info.plist > "$RUNNER_TEMP/$1.plist"
+            test "$(plutil -extract CFBundleIdentifier raw "$RUNNER_TEMP/$1.plist")" = "$2"
+            test "$(plutil -extract CFBundleShortVersionString raw "$RUNNER_TEMP/$1.plist")" = "${APP_VERSION%+*}"
+            test "$(plutil -extract CFBundleVersion raw "$RUNNER_TEMP/$1.plist")" = "${APP_VERSION#*+}"
+          }
+          package_ipa ios com.othbradar.copymangareader
+          package_ipa ipad-compat app.plantain7005.quartz6563
+
+      - name: Package and verify ad-hoc signed universal macOS ZIP and DMG
+        run: |
+          set -euo pipefail
+          bash tool/package_macos.sh
+          for ext in zip dmg; do
+            mv "build/releases/拷贝漫画阅读器_macOS_$APP_VERSION.$ext" "$PREFIX-macos-universal.$ext"
+          done
+          # Verify the restored archive, including symlinks and executable bits.
+          ditto -x -k "$PREFIX-macos-universal.zip" "$RUNNER_TEMP/restored"
+          app="$RUNNER_TEMP/restored/拷贝漫画阅读器.app"
+          plist="$app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$plist")" = com.othbradar.copymangareader.macos
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "${APP_VERSION%+*}"
+          test "$(plutil -extract CFBundleVersion raw "$plist")" = "${APP_VERSION#*+}"
+          binary="$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$plist")"
+          test -x "$binary"
+          lipo "$binary" -verify_arch arm64 x86_64
+          lipo "$app/Contents/Frameworks/App.framework/App" -verify_arch arm64 x86_64
+          codesign --verify --deep --strict --verbose=2 "$app"
+          shasum -a 256 build/apple-portable/*
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: apple-portable
+          path: build/apple-portable/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

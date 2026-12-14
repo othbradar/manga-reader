@@ -58,6 +58,15 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# Optional local ATL headers and libraries for machines with only Build Tools.
+# Keep these paths private to the one plugin that needs ATL.
+if(DEFINED ENV{READER_ATL_ROOT} AND TARGET flutter_secure_storage_windows_plugin)
+  file(TO_CMAKE_PATH "$ENV{READER_ATL_ROOT}" reader_atl_root)
+  target_include_directories(flutter_secure_storage_windows_plugin SYSTEM PRIVATE
+    "${reader_atl_root}/include")
+  target_link_directories(flutter_secure_storage_windows_plugin PRIVATE
+    "${reader_atl_root}/lib/x64")
+endif()
 
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../native/jxl"
   "${CMAKE_CURRENT_BINARY_DIR}/reader_jxl" EXCLUDE_FROM_ALL)

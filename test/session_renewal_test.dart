@@ -11,6 +11,7 @@ class RenewalAdapter implements HttpClientAdapter {
   final calls = <RequestOptions>[];
   int loginCount = 0;
   int? failureStatus;
+  String? expiredBody;
   String failureMessage = '';
   bool timeout = false, rejectRenewed = false, sameToken = false;
   Completer<void>? loginHold;
@@ -46,6 +47,15 @@ class RenewalAdapter implements HttpClientAdapter {
         loginCount > 0 &&
         r.headers['authorization'] == 'Token $newToken') {
       return json({'username': 'fixture-user', 'list': [], 'total': 0});
+    }
+    if (expiredBody != null) {
+      return ResponseBody.fromString(
+        expiredBody!,
+        401,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      );
     }
     return json({}, status: 401);
   }
@@ -105,6 +115,23 @@ void main() {
   });
   Future<dynamic> read([String path = CopyApiProtocol.favoritesPath]) =>
       transport.requestResults(path, authenticated: true);
+
+  test('收藏返回空 HTTP 401，续期一次后重读', () async {
+    adapter.expiredBody = '';
+    await read(CopyApiProtocol.novelFavoritesPath);
+    expect(attempts, 1);
+    expect(adapter.loginCount, 1);
+    expect(adapter.calls.last.uri.path, CopyApiProtocol.novelFavoritesPath);
+  });
+
+  for (final body in ['<html>login</html>', '{"detail":"账号已被限制"}']) {
+    test('非 JSON 网关或账号限制不能触发保存密码续期: $body', () async {
+      adapter.expiredBody = body;
+      await expectLater(read(), throwsA(isA<CopyApiException>()));
+      expect(attempts, 0);
+      expect(adapter.loginCount, 0);
+    });
+  }
   test(
     'expired GET renews via serialized login/profile then retries once without deadlock',
     () async {

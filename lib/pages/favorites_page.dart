@@ -6,11 +6,27 @@ import '../controllers/library_controller.dart';
 import '../controllers/session_controller.dart';
 import '../models/comic.dart';
 import '../widgets/comic_grid.dart';
+import '../widgets/favorite_tab.dart';
 import 'comic_detail_page.dart';
 import 'login_page.dart';
 
-class FavoritesPage extends StatelessWidget {
-  const FavoritesPage({super.key});
+class FavoritesPage extends StatefulWidget {
+  const FavoritesPage({super.key, this.active = true});
+  final bool active;
+
+  @override
+  State<FavoritesPage> createState() => _FavoritesPageState();
+}
+
+class _FavoritesPageState extends State<FavoritesPage>
+    with FavoriteTab<FavoritesPage> {
+  @override
+  bool get active => widget.active;
+  @override
+  int get tabIndex => 0;
+  @override
+  Future<void> openFavorites(bool Function() visible) =>
+      context.read<FavoritesController>().openFavorites(visible);
 
   @override
   Widget build(BuildContext context) {
@@ -91,12 +107,9 @@ class FavoritesPage extends StatelessWidget {
   }
 
   Future<void> _openLogin(BuildContext context) async {
-    final loggedIn = await Navigator.of(
+    await Navigator.of(
       context,
     ).push<bool>(MaterialPageRoute<bool>(builder: (_) => const LoginPage()));
-    if (loggedIn == true && context.mounted) {
-      await context.read<FavoritesController>().refresh();
-    }
   }
 
   void _openComic(BuildContext context, Comic comic) {

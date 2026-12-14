@@ -17,11 +17,14 @@ class _AppShellState extends State<AppShell> {
   int _index = 0;
 
   static const _titles = ['漫画库', '在线搜索', '收藏', '我的'];
-  static const _pages = [
-    MediaTabs(comics: LibraryPage(), novels: NovelLibraryPage()),
-    MediaTabs(comics: SearchPage(), novels: NovelSearchPage()),
-    MediaTabs(comics: FavoritesPage(), novels: NovelFavoritesPage()),
-    AccountPage(),
+  List<Widget> get _pages => [
+    const MediaTabs(comics: LibraryPage(), novels: NovelLibraryPage()),
+    const MediaTabs(comics: SearchPage(), novels: NovelSearchPage()),
+    MediaTabs(
+      comics: FavoritesPage(active: _index == 2),
+      novels: NovelFavoritesPage(active: _index == 2),
+    ),
+    const AccountPage(),
   ];
   static const _destinations = [
     NavigationDestination(

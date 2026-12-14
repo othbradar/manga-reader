@@ -1,7 +1,7 @@
 # 拷贝漫画阅读器
 
 `拷贝漫画阅读器` 是使用 Flutter 编写的 Android、iPhone、iPad、macOS 和 Windows
-漫画与小说库管理、阅读应用。当前版本为 **0.5.6+38**。
+漫画与小说库管理、阅读应用。当前版本为 **0.5.7+39**。
 
 它直接使用桌面端整理后的“漫画文件夹 + 章节 ZIP + SQLite 总索引”格式，
 可以在电脑、Android、iPhone 和 iPad 之间搬运同一套漫画库，不需要转换成
@@ -206,5 +206,6 @@ Android JXL 解码器第三方许可集中在 `assets/licenses/jpeg_xl.txt`，�
 `native/jxl/CMakeLists.txt`，下载源码和编译产物不提交。
 
 APK、IPA、Flutter 构建缓存、逆向参考 APK 和本机签名材料不提交到 Git。
-正式安装包由本地发布流程生成。项目没有在仓库中保存用户账号、密码、会员令牌、
+安装包由本地发布流程或 [Apple 构建工作流](.github/workflows/apple-portable.yml) 生成。
+项目没有在仓库中保存用户账号、密码、会员令牌、
 签名证书或私钥。

@@ -33,6 +33,7 @@ migrate_working_dir/
 /build/
 /coverage/
 /reverse_engineering/
+/*.apk
 /tool/com.othbradar.copymanga.jxlconvert.once.plist
 
 # Symbolication related

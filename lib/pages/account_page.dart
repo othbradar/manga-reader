@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../controllers/favorites_controller.dart';
 import '../controllers/library_controller.dart';
 import '../controllers/reading_history_controller.dart';
 import '../controllers/session_controller.dart';
@@ -122,11 +121,8 @@ class AccountPage extends StatelessWidget {
   }
 
   Future<void> _login(BuildContext context) async {
-    final result = await Navigator.of(
+    await Navigator.of(
       context,
     ).push<bool>(MaterialPageRoute<bool>(builder: (_) => const LoginPage()));
-    if (result == true && context.mounted) {
-      await context.read<FavoritesController>().refresh();
-    }
   }
 }

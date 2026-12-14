@@ -4,7 +4,7 @@ import 'package:crypto/crypto.dart';
 
 import 'copy_device_identity_model.dart';
 
-/// Offline-recovered APK 3.0.9 normal API request transformations.
+/// Shared API profile. App version and build number follow the APK manifest.
 ///
 /// Recovered from the loaded MainActivity DEX and Flutter AOT on 2026-10-27.
 /// The certificate digest is public APK metadata, not an account credential.
@@ -15,9 +15,10 @@ final class CopyRequestProtocol {
   CopyRequestProtocol._();
 
   // MainActivity.i() -> j(signatures[0].toByteArray()), j() = lowercase MD5.
-  // Verified with apksigner against the supplied and installed APK 3.0.9.
+  // The 3.1.1 APK carries the same signing certificate as 3.0.9.
   static const certificateMd5 = '3af08590311032efe0660550a0563a53';
-  static const version = '3.0.9';
+  static const version = '3.1.1';
+  static const versionCode = '85';
   static const source = 'copyApp';
   static const webp = '1';
   static const buildTime = '2025.05.22';
@@ -46,7 +47,7 @@ final class CopyRequestProtocol {
     'tapString': certificateMd5,
     'umString': umString(certificateMd5),
     'buildTime': buildTime,
-    'versionCode': '83',
+    'versionCode': versionCode,
     'referer': 'com.copymanga.app-$version',
     'androidId': identity.androidId,
     'deviceInfo': identity.deviceInfo,

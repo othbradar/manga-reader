@@ -33,7 +33,7 @@ powershell -ExecutionPolicy Bypass -File tool/package_windows.ps1
 ```
 
 脚本锁定依赖、静态检查、构建 x64 Release、运行 Windows 回归（包括原生 JXL），然后生成
-`build/releases/CopyMangaReader-0.5.6+38-windows-x64.zip` 与 SHA-256 文件。
+`build/releases/CopyMangaReader-0.5.7+39-windows-x64.zip` 与 SHA-256 文件。
 ZIP 包含 Flutter、插件、SQLite 原生资产、JXL 和应用本地 VC 运行库。
 脚本不会覆盖已存在的同名发布包，防止误把不同内容当同一构建。
 打包先复制运行目录到独立暂存区，再生成 ZIP 并原子改名，避免运行中的 EXE 被压缩器独占打开，
@@ -43,6 +43,26 @@ libjxl/Brotli/Highway/skcms/zlib 的版本和 SHA-256 固定于 `native/jxl/CMak
 可选 `READER_NATIVE_CACHE` 指向预下载归档目录：`reader_libjxl.tar.gz`、
 `reader_brotli.tar.gz`、`reader_highway.tar.gz`、`reader_skcms.tar.gz`、`zlib-1.3.1.tar.gz`。
 本地缓存仍经相同 SHA-256 校验，不允许跳过校验或下载浮动分支。
+
+### 本地依赖构建（可选）
+
+在项目根目录运行，先将 Flutter 加入当前进程的 PATH，并设置所用的 PUB_CACHE。
+如果本机已有缓存但没有全局 ATL，且无法创建插件符号链接，可使用以下示例：
+
+```powershell
+$env:READER_NATIVE_CACHE = (Resolve-Path 'build\windows-deps').Path
+.\tool\package_windows.ps1 -Offline -UseJunctions -AtlRoot 'build\windows-deps\Contents\VC\Tools\MSVC\14.44.35207\atlmfc'
+```
+
+`-Offline` 指 pub 只用本地缓存；不自动下载 Flutter SDK、ATL 或原生依赖。
+`-AtlRoot` 指向已有的对应 MSVC 版本 ATL 目录，需包含 `include\atlstr.h` 和
+`lib\x64\atls.lib`。插件使用 NTFS 目录联接时只允许指向当前 pub 清单指定的本机依赖。
+`build\windows-deps` 属于本机构建缓存，不放进便携包；如已装齐组件，可省去这些参数。
+
+设置 `COPYMANGA_REAL_LIBRARY`（含总索引的目录或文件路径）和 `COPYMANGA_REAL_ZIP`
+（一份实际章节 ZIP 的完整路径）即可在构建时同时运行两项实库测试。
+测试在临时目录打开索引副本；如源库存在非空的 WAL 或回滚日志，会停止测试并提示关闭写入应用。
+ZIP 测试将图片解码到临时目录，不修改原章节。
 
 ## 独立测试库
 

@@ -125,8 +125,13 @@ class CopyClient {
       formEncoded: true,
     );
     final map = _asMap(results);
-    final token = map['token']?.toString() ?? '';
-    if (token.isEmpty) throw const CopyApiException('登录成功但服务器未返回令牌');
+    final rawToken = map['token'];
+    if (rawToken is! String ||
+        rawToken.trim().isEmpty ||
+        rawToken.contains(RegExp(r'[\r\n]'))) {
+      throw const CopyApiException('登录未返回有效凭证，未更改当前账号');
+    }
+    final token = rawToken.trim();
     if (revision != sessionRevision) {
       throw const CopyApiException('账号或节点已切换，已停止旧登录请求');
     }
@@ -140,13 +145,18 @@ class CopyClient {
     if (revision != sessionRevision) {
       throw const CopyApiException('账号或节点已切换，未保存旧登录凭证');
     }
-    if (kDebugMode) {
-      debugPrint(
-        '[CopyLogin] token verified by member profile '
-        'profilePresent=${member.isNotEmpty}',
-      );
+    // Never trust the unverified username in the login response when the
+    // profile endpoint returned an empty object or an unrelated response.
+    final verified = member['username'];
+    if (verified is! String || verified.trim().isEmpty) {
+      throw const CopyApiException('账号验证未返回用户名，未保存新登录凭证');
     }
-    return <String, dynamic>{...map, ...member, 'token': token};
+    return <String, dynamic>{
+      ...map,
+      ...member,
+      'username': verified.trim(),
+      'token': token,
+    };
   }
 
   Future<Map<String, dynamic>> profile() async {

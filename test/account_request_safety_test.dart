@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 class AccountAdapter implements HttpClientAdapter {
   final calls = <RequestOptions>[];
+  int discoveryCalls = 0;
   final bodies = <String, String>{};
   int status = 200;
   int? code;
@@ -34,6 +35,7 @@ class AccountAdapter implements HttpClientAdapter {
     final account =
         path.contains('/member/') || path == CopyApiProtocol.loginPath;
     if (!account) {
+      if (path == CopyApiProtocol.networkPath) discoveryCalls++;
       expect(options.headers['authorization'], 'Token ');
       return json({
         'code': 200,
@@ -155,7 +157,8 @@ void main() {
       expect(request.headers['authorization'], 'Token ');
       expect(body['tapString'], CopyRequestProtocol.certificateMd5);
       expect(body['umString'], 'b4c89ca4104ea9a97750314d791520ac');
-      expect(body['version'], '3.0.9');
+      expect(body['version'], '3.1.1');
+      expect(body['versionCode'], '85');
       expect(body['source'], 'copyApp');
       expect(body['webp'], '1');
       expect(body['isGoogle'], 'false');
@@ -175,6 +178,30 @@ void main() {
     formEncoded: true,
     data: {'book_id': 'fixture-book', 'is_collect': 1},
   );
+
+  test('手动选择的账号节点不需要等待自动发现；显式测速仍生效', () async {
+    await read();
+    expect(adapter.discoveryCalls, 0);
+    expect(adapter.calls.single.uri.host, 'account.example');
+    await transport.refreshAuthenticationDomains();
+    expect(adapter.discoveryCalls, greaterThan(0));
+    expect(transport.authenticationDomain, 'account.example');
+  });
+
+  test('切换节点取消排队的登录，不向新节点发送旧请求', () async {
+    adapter.hold = Completer<void>();
+    final active = expectLater(read(), throwsA(isA<CopyApiException>()));
+    await adapter.entered.future;
+    final login = expectLater(
+      transport.requestResults(CopyApiProtocol.loginPath, method: 'POST'),
+      throwsA(isA<CopyApiException>()),
+    );
+    transport.setAuthenticationDomain('other.example');
+    adapter.hold!.complete();
+    await Future.wait([active, login]);
+    expect(adapter.calls, hasLength(1));
+    expect(transport.authenticationDomain, 'other.example');
+  });
 
   test(
     'account requests serialize, identical GETs coalesce, content stays anonymous',

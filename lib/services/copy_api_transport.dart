@@ -302,7 +302,7 @@ final class CopyApiTransport {
     );
     if (authenticated || path == CopyApiProtocol.loginPath) {
       Future<dynamic> accountRequest() => _withSessionRenewal(
-        () => _accountRequest(request, authenticated: authenticated),
+        () => _accountRequest(request),
         enabled: authenticated && candidateToken == null,
         readOnly: method.toUpperCase() == 'GET',
       );
@@ -386,10 +386,7 @@ final class CopyApiTransport {
 
   // A shared lane for comic/novel favorites and login/profile requests.
   // Content and image downloads remain anonymous and do not enter this lane.
-  Future<dynamic> _accountRequest(
-    Future<dynamic> Function() request, {
-    required bool authenticated,
-  }) async {
+  Future<dynamic> _accountRequest(Future<dynamic> Function() request) async {
     final previous = _accountTail;
     final done = Completer<void>();
     final tokenRevision = _tokenRevision;
@@ -412,7 +409,7 @@ final class CopyApiTransport {
           retryAfter: retryAt.difference(DateTime.now()),
         );
       }
-      if (authenticated && tokenRevision != _tokenRevision) {
+      if (tokenRevision != _tokenRevision) {
         throw const CopyApiException('账号已切换，已取消旧账号的待处理请求');
       }
       started = true;
@@ -450,8 +447,11 @@ final class CopyApiTransport {
     final tokenRevision = _tokenRevision;
     final isLogin = path == CopyApiProtocol.loginPath;
     final Set<String> candidates;
-    if (isLogin || authenticated) {
-      await _ensureAuthenticationDomains();
+    final accountRequest = isLogin || authenticated;
+    if (accountRequest) {
+      // A manually chosen account host should work even when the discovery
+      // endpoints are offline. Explicit "refresh nodes" still probes them.
+      if (!_manualAuthenticationDomain) await _ensureAuthenticationDomains();
       candidates = <String>{
         if (_authenticationDomain.isNotEmpty) _authenticationDomain,
         ..._authenticationDomains,
@@ -469,12 +469,11 @@ final class CopyApiTransport {
 
     // Account requests stay on the selected domestic node. An ambiguous POST
     // result must never be replayed automatically, even after a timeout/404.
-    final accountRequest = isLogin || authenticated;
     for (final domain in accountRequest ? candidates.take(1) : candidates) {
       try {
         // Discovery can await network I/O; don't send a newly selected token
         // as the continuation of a request scheduled for the previous user.
-        if (authenticated && tokenRevision != _tokenRevision) {
+        if (accountRequest && tokenRevision != _tokenRevision) {
           throw const CopyApiException('账号已切换，已取消旧账号的待处理请求');
         }
         final domainQuery = query == null
@@ -493,7 +492,7 @@ final class CopyApiTransport {
           authenticated: authenticated,
           candidateToken: candidateToken,
         );
-        if (authenticated && tokenRevision != _tokenRevision) {
+        if (accountRequest && tokenRevision != _tokenRevision) {
           throw const CopyApiException('账号已切换，已丢弃旧账号的响应');
         }
         if (validateResults != null && !validateResults(results)) {
@@ -519,7 +518,14 @@ final class CopyApiTransport {
         rethrow;
       } on _CopyNodeFailure catch (failure) {
         if (accountRequest) {
-          throw CopyApiException('账号节点请求失败，未自动重试：${failure.message}');
+          final action = switch (path) {
+            CopyApiProtocol.loginPath => '登录',
+            CopyApiProtocol.profilePath => '账号验证',
+            CopyApiProtocol.favoritesPath => '漫画收藏',
+            CopyApiProtocol.novelFavoritesPath => '小说收藏',
+            _ => '收藏操作',
+          };
+          throw CopyApiException('$action失败（$domain），未自动重试：${failure.message}');
         }
         lastFailure = failure;
       }
@@ -595,6 +601,8 @@ final class CopyApiTransport {
             : data,
         options: Options(
           method: method,
+          // Classify HTTP status before decoding an empty or malformed body.
+          responseType: accountRequest ? ResponseType.plain : null,
           followRedirects: !accountRequest,
           validateStatus: accountRequest ? (status) => status != null : null,
           contentType: formEncoded || method.toUpperCase() == 'POST'
@@ -616,7 +624,7 @@ final class CopyApiTransport {
           errorMap = const {};
         }
         final message =
-            errorMap['message']?.toString() ??
+            _errorMessage(errorMap) ??
             (status == 429 ? '账号请求暂时限流，请稍后再试' : '服务器拒绝了账号请求');
         throw CopyApiException(
           message,
@@ -625,8 +633,18 @@ final class CopyApiTransport {
           retryAfter: _retryAfter(response.headers.value('retry-after')),
         );
       }
+      // Empty 401s from a member endpoint also mean the session expired.
+      // A gateway HTML response is not proof of expiry: never send a saved
+      // password just because a proxy returned a challenge page.
+      final emptyBody =
+          response.data == null ||
+          (response.data is String && (response.data as String).trim().isEmpty);
+      if (status == 401 && authenticated && emptyBody) {
+        throw const CopyApiException('登录已过期，请重新登录', code: 401);
+      }
       final map = _decodeResponseMap(response.data, status: status);
       final code = _asInt(map['code'], fallback: status);
+      final serverMessage = _errorMessage(map);
       if (isLogin && kDebugMode) {
         debugPrint(
           '[CopyLogin] response host=$domain status=$status code=$code '
@@ -634,27 +652,22 @@ final class CopyApiTransport {
         );
       }
 
-      if (status == 401 && authenticated) {
-        final restricted = _isAccountRestriction(
-          map['message']?.toString() ?? '',
-        );
+      if (authenticated && (status == 401 || (status == 200 && code == 401))) {
+        final restricted = _isAccountRestriction(serverMessage ?? '');
         throw CopyApiException(
-          restricted ? map['message'].toString() : '登录已过期，请重新登录',
+          restricted ? serverMessage! : '登录已过期，请重新登录',
           code: 401,
           accountRestricted: restricted,
         );
       }
       if (status == 404 || status == 405 || status == 410) {
-        throw _CopyNodeFailure(
-          map['message']?.toString() ?? '节点不支持当前接口（HTTP $status）',
-        );
+        throw _CopyNodeFailure(serverMessage ?? '节点不支持当前接口（HTTP $status）');
       }
       if (status != 200 || code != 200) {
-        final message =
-            map['message']?.toString() ?? '请求失败（HTTP $status，code $code）';
+        final message = serverMessage ?? '请求失败（HTTP $status，code $code）';
         throw CopyApiException(
           message,
-          code: code,
+          code: accountRequest && status != 200 ? status : code,
           accountRestricted: accountRequest && _isAccountRestriction(message),
           retryAfter: _retryAfter(response.headers.value('retry-after')),
         );
@@ -678,6 +691,14 @@ final class CopyApiTransport {
     } on FormatException {
       throw const _CopyNodeFailure('服务器返回了无效 JSON');
     }
+  }
+
+  static String? _errorMessage(Map<String, dynamic> map) {
+    for (final key in const ['message', 'detail', 'msg']) {
+      final value = map[key];
+      if (value is String && value.trim().isNotEmpty) return value.trim();
+    }
+    return null;
   }
 
   static bool _isAccountRestriction(String message) => RegExp(
@@ -744,6 +765,8 @@ final class CopyApiTransport {
   }
 
   Future<void> _ensureAuthenticationDomains() async {
+    final pending = _authenticationDiscoveryFuture;
+    if (pending != null) return pending;
     final now = DateTime.now();
     final lastAttempt = _lastAuthenticationDiscoveryAttempt;
     if (lastAttempt != null) {
@@ -751,12 +774,6 @@ final class CopyApiTransport {
           ? _failedDiscoveryRetry
           : _discoveryTtl;
       if (now.difference(lastAttempt) < retryAfter) return;
-    }
-
-    final pending = _authenticationDiscoveryFuture;
-    if (pending != null) {
-      await pending;
-      return;
     }
 
     final future = _refreshAuthenticationDomains();

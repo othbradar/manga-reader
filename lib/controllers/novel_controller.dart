@@ -37,6 +37,7 @@ class NovelController extends ChangeNotifier {
   (int, String, String)? _verifiedFavorites;
   Set<String> _remoteFavoriteUuids = {};
   final Map<(int, String, String), Future<void>> _favoriteReads = {};
+  final _requestedFavorites = <(int, String, String)>{};
   bool _changingFavorite = false;
   String? _activeAccount;
 
@@ -47,6 +48,7 @@ class NovelController extends ChangeNotifier {
     collectFailures.clear();
     collectDone = collectTotal = 0;
     _verifiedFavorites = null;
+    _requestedFavorites.clear();
     _remoteFavoriteUuids = {};
     _notify();
   }
@@ -188,6 +190,7 @@ class NovelController extends ChangeNotifier {
     String account, {
     bool online = false,
     bool verify = false,
+    bool Function()? visible,
   }) async {
     final scope = _favoriteScope(account);
     _checkFavoriteScope(scope);
@@ -200,6 +203,7 @@ class NovelController extends ChangeNotifier {
         if (!verify || _verifiedFavorites == scope) return;
       }
       return _favoriteReads.putIfAbsent(scope, () async {
+        _requestedFavorites.add(scope);
         try {
           await _loadFavorites(account, online: true, verify: verify);
           _checkFavoriteScope(scope);
@@ -209,8 +213,17 @@ class NovelController extends ChangeNotifier {
         }
       });
     }
-    if (_verifiedFavorites == scope) return;
+    // Returning to a previously verified library must still restore its rows;
+    // the current in-memory list may belong to a different library.
+    if (_verifiedFavorites == scope && visible == null) return;
     await _loadFavorites(account);
+    if (visible != null &&
+        visible() &&
+        favorites.isEmpty &&
+        !_requestedFavorites.contains(scope)) {
+      _checkFavoriteScope(scope);
+      await loadFavorites(account, online: true);
+    }
   }
 
   Future<void> _loadFavorites(

@@ -11,6 +11,7 @@ import '../models/library_view.dart';
 import '../models/novel.dart';
 import '../widgets/comic_cover.dart';
 import '../widgets/favorite_button.dart';
+import '../widgets/favorite_tab.dart';
 import '../widgets/comic_grid.dart';
 import '../widgets/library_view_options.dart';
 import 'login_page.dart';
@@ -276,41 +277,36 @@ class _NovelSearchPageState extends State<NovelSearchPage> {
 }
 
 class NovelFavoritesPage extends StatefulWidget {
-  const NovelFavoritesPage({super.key});
+  const NovelFavoritesPage({super.key, this.active = true});
+  final bool active;
   @override
   State<NovelFavoritesPage> createState() => _NovelFavoritesPageState();
 }
 
-class _NovelFavoritesPageState extends State<NovelFavoritesPage> {
+class _NovelFavoritesPageState extends State<NovelFavoritesPage>
+    with FavoriteTab<NovelFavoritesPage> {
   bool _loading = false;
   String _error = '';
-  (int, String, String, bool)? _cacheScope;
   int _loadRevision = 0;
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final s = context.watch<SessionController>();
-    final library = context.watch<LibraryController>();
-    final scope = (
-      s.client.sessionRevision,
-      s.accountKey,
-      library.ready ? library.database.libraryKey : '',
-      library.ready,
-    );
-    if (scope != _cacheScope) {
-      _cacheScope = scope;
-      _loadRevision++;
-      _loading = false;
-      _error = '';
-      if (library.ready && s.isLoggedIn) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && scope == _cacheScope) _load(false);
-        });
-      }
-    }
+  bool get active => widget.active;
+  @override
+  int get tabIndex => 1;
+  @override
+  Future<void> openFavorites(bool Function() visible) =>
+      _load(false, visible: visible);
+  @override
+  void resetFavorites() {
+    _loadRevision++;
+    _loading = false;
+    _error = '';
   }
 
-  Future<void> _load(bool online, {bool checkAll = false}) async {
+  Future<void> _load(
+    bool online, {
+    bool checkAll = false,
+    bool Function()? visible,
+  }) async {
     if (_loading) return;
     final revision = ++_loadRevision;
     setState(() {
@@ -322,6 +318,7 @@ class _NovelFavoritesPageState extends State<NovelFavoritesPage> {
         context.read<SessionController>().accountKey,
         online: online,
         verify: checkAll,
+        visible: visible,
       );
     } catch (e) {
       if (revision == _loadRevision) _error = e.toString();

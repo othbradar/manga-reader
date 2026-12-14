@@ -57,15 +57,14 @@ enum CopyApiRoute {
 final class CopyApiProtocol {
   CopyApiProtocol._();
 
-  static const String appVersion = '3.0.9';
+  static const String appVersion = CopyRequestProtocol.version;
   static const String apiVersion = CopyRequestProtocol.version;
-  static const String versionCode = '83';
+  static const String versionCode = CopyRequestProtocol.versionCode;
   static const String platform = '3';
   static const String source = CopyRequestProtocol.source;
   static const String webp = CopyRequestProtocol.webp;
   static final Random _loginRandom = Random.secure();
-  // 3.0.9 原版内置的节点发现入口。业务请求优先使用 network2 返回的
-  // 节点；账号、收藏、搜索、详情和章节共用同一套节点池。
+  // 3.1.1 保留这三个发现入口。账号和收藏只使用账号节点池。
   static const String defaultDomain = 'api.manga2026.xyz';
   static const List<String> discoveryDomains = <String>[
     defaultDomain,

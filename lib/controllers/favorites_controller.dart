@@ -16,6 +16,7 @@ class FavoritesController extends ChangeNotifier {
   (int, String, String?)? _verifiedScope;
   Set<String> _remoteUuids = {};
   final Map<(int, String, String?), Future<void>> _reads = {};
+  final _requested = <(int, String, String?)>{};
   bool _changing = false;
   bool _disposed = false;
   (int, String, String?) get _scope => (
@@ -30,6 +31,7 @@ class FavoritesController extends ChangeNotifier {
     error = '';
     loading = false;
     _verifiedScope = null;
+    _requested.clear();
     _remoteUuids = {};
     _notify();
   }
@@ -50,6 +52,25 @@ class FavoritesController extends ChangeNotifier {
     if (_disposed || scope != _scope) return;
     comics = loaded;
     _notify();
+  }
+
+  /// Called only for a visible tab. Empty results and errors are attempts too;
+  /// rebuilding the tab must not start a loop of requests.
+  Future<void> openFavorites(bool Function() visible) async {
+    final scope = _scope;
+    if (_changing || _reads.containsKey(scope)) return;
+    try {
+      await loadCache();
+      if (_disposed || !visible() || scope != _scope || comics.isNotEmpty) {
+        return;
+      }
+      if (!_requested.contains(scope)) await refresh();
+    } catch (_) {
+      if (!_disposed && visible() && scope == _scope) {
+        error = '读取漫画收藏缓存失败，请重试';
+        _notify();
+      }
+    }
   }
 
   Future<void> refresh({bool checkAll = false}) async {
@@ -81,6 +102,7 @@ class FavoritesController extends ChangeNotifier {
     }
     if (!force && _verifiedScope == scope) return;
     return _reads.putIfAbsent(scope, () async {
+      _requested.add(scope);
       loading = true;
       _notify();
       try {

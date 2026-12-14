@@ -123,7 +123,7 @@ void main() {
     expect(request.data['is_collect'], 1);
     expect(request.data['authorization'], request.headers['authorization']);
     expect(request.data['source'], 'copyApp');
-    expect(request.data['version'], '3.0.9');
+    expect(request.data['version'], '3.1.1');
   });
   test('重复分页不被当作完整目录；本地小说不能错误收藏到上游', () async {
     adapter.repeatPages = true;
